@@ -6,6 +6,15 @@ import type { ReactNode } from "react";
 
 // Staff-only pages (including repair tickets): keep them out of Google and other search engines.
 export const metadata: Metadata = {
+  title: "Evertrail | GothTech",
+  applicationName: "Evertrail",
+  manifest: "/evertrail.webmanifest",
+  alternates: { canonical: "https://www.gothtechnology.com/evertrail" },
+  appleWebApp: {
+    capable: true,
+    title: "Evertrail",
+    statusBarStyle: "default",
+  },
   robots: { index: false, follow: false },
 };
 
