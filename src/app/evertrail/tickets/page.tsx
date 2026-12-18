@@ -2,10 +2,12 @@ import Link from "next/link"
 import { requireAuth } from "@/lib/evertrail/auth"
 import { friendlyError, type Row } from "@/lib/evertrail/db"
 import { dollars, one, type Search } from "@/lib/evertrail/format"
-import { balanceCents, niceDate, searchTickets } from "@/lib/evertrail/tickets"
+import { balanceCents, niceDate, searchTickets, takenCents, ticketCounts } from "@/lib/evertrail/tickets"
 import { TICKET_STATUSES } from "@/lib/evertrail/ticket-info"
 import { StatusBadge } from "@/components/evertrail/status-badge"
-import { Shell, buttonClass, inputClass, linkClass } from "@/components/evertrail/shell"
+import { Shell, buttonClass, inputClass, linkClass, smallButtonClass } from "@/components/evertrail/shell"
+import { DeleteTicket } from "@/components/evertrail/delete-ticket"
+import { deleteTicketAction } from "./actions"
 
 export const dynamic = "force-dynamic"
 
@@ -17,17 +19,28 @@ export default async function TicketsPage({ searchParams }: { searchParams: Sear
 
   let error = one(params.err)
   let tickets: Row[] = []
+  let inTrash = 0
   try {
     tickets = await searchTickets(q, status)
+    inTrash = (await ticketCounts()).trash
   } catch (e) {
     error = "Could not load repair tickets: " + friendlyError(e)
   }
 
+  // After a delete, come back to this same list (same search and status filter).
+  const here = new URLSearchParams()
+  if (q) here.set("q", q)
+  if (status) here.set("status", status)
+  const back = "/evertrail/tickets" + (here.size ? "?" + here.toString() : "")
+
   return (
     <Shell title="Repair tickets" error={error} notice={one(params.ok)}>
-      <div className="mb-6">
+      <div className="mb-6 flex flex-wrap items-center gap-3">
         <Link href="/evertrail/tickets/new" className={buttonClass + " inline-block"}>
           + New repair ticket
+        </Link>
+        <Link href="/evertrail/tickets/trash" className={smallButtonClass + " py-2"}>
+          Trash ({inTrash})
         </Link>
       </div>
 
@@ -51,7 +64,7 @@ export default async function TicketsPage({ searchParams }: { searchParams: Sear
         </button>
       </form>
       <p className="mb-4 text-sm text-neutral-700">
-        Tap a ticket number to open, edit or print it.
+        Tap a ticket number to open, edit or print it. Tap the red trash can to delete a ticket.
         {q || status ? (
           <>
             {" "}
@@ -74,6 +87,9 @@ export default async function TicketsPage({ searchParams }: { searchParams: Sear
               <th className="py-2 pr-3">Received</th>
               <th className="py-2 pr-3">Est. done</th>
               <th className="py-2 pr-3 text-right">Balance</th>
+              <th className="sticky right-0 bg-white py-2">
+                <span className="sr-only">Delete</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -102,6 +118,17 @@ export default async function TicketsPage({ searchParams }: { searchParams: Sear
                 <td className="py-3 pr-3 whitespace-nowrap">{niceDate(t.estimated_completion) || "-"}</td>
                 <td className="py-3 pr-3 text-right whitespace-nowrap">
                   ${dollars(balanceCents(t))}
+                </td>
+                {/* Stays in view on a phone even when the table is scrolled sideways. */}
+                <td className="sticky right-0 bg-white py-1 text-right">
+                  <DeleteTicket
+                    icon
+                    id={t.id ?? ""}
+                    ticketNumber={t.ticket_number ?? ""}
+                    back={back}
+                    paidText={takenCents(t) > 0 ? `$${dollars(takenCents(t))}` : undefined}
+                    action={deleteTicketAction}
+                  />
                 </td>
               </tr>
             ))}
