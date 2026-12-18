@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { isLoggedIn } from "@/lib/evertrail/auth"
 import { sql } from "@/lib/evertrail/db"
+import { ticketCounts } from "@/lib/evertrail/tickets"
 import { Shell } from "@/components/evertrail/shell"
 
 export const dynamic = "force-dynamic"
@@ -33,9 +34,30 @@ export default async function EvertrailHome() {
     error = "Could not reach the database: " + (e instanceof Error ? e.message : String(e))
   }
 
+  // Repair tickets: open ones only (deleted tickets in Trash are not counted).
+  let tickets = ""
+  if (!error) {
+    try {
+      const counts = await ticketCounts()
+      tickets = `${counts.open} open repair tickets` + (counts.trash ? ` · ${counts.trash} in Trash` : "")
+    } catch {
+      // The rest of the home page still works without the ticket count.
+    }
+  }
+
   return (
     <Shell title="Evertrail" error={error}>
-      {summary ? <p className="mb-6 text-sm text-neutral-700">{summary}</p> : null}
+      {summary ? (
+        <p className="mb-6 text-sm text-neutral-700">
+          {tickets ? (
+            <>
+              {tickets}
+              <br />
+            </>
+          ) : null}
+          {summary}
+        </p>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
         {CARDS.map((card) => (
           <Link
