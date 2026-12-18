@@ -58,6 +58,9 @@ async function createSchema() {
     `alter table repair_tickets add column if not exists paid_cents integer not null default 0`,
     `alter table repair_tickets add column if not exists payment_notes text not null default ''`,
     `alter table repair_tickets add column if not exists collected_at timestamptz`,
+    // Added later: Trash. A deleted ticket only gets a deleted_at time; nothing on it is removed,
+    // so its customer details, payments and history all come back when it is restored.
+    `alter table repair_tickets add column if not exists deleted_at timestamptz`,
   ]
   for (const statement of statements) {
     try {
@@ -184,7 +187,7 @@ export async function updateTicket(id: number, t: TicketInput): Promise<string |
             alt_phone = $14, text_ok = $15::boolean, text_to = $16,
             collected_at = case when $12 = 'Collected' then coalesce(collected_at, now()) end,
             updated_at = now()
-      where id = $1
+      where id = $1 and deleted_at is null
       returning ticket_number`,
     [id, ...values(t)]
   )
@@ -199,7 +202,8 @@ export async function loadTicket(id: string): Promise<Row | undefined> {
     `select *,
             to_char(created_at at time zone 'America/Chicago', 'Mon FMDD, YYYY FMHH12:MI AM') as created_text,
             to_char(updated_at at time zone 'America/Chicago', 'Mon FMDD, YYYY FMHH12:MI AM') as updated_text,
-            to_char(collected_at at time zone 'America/Chicago', 'Mon FMDD, YYYY FMHH12:MI AM') as collected_text
+            to_char(collected_at at time zone 'America/Chicago', 'Mon FMDD, YYYY FMHH12:MI AM') as collected_text,
+            to_char(deleted_at at time zone 'America/Chicago', 'Mon FMDD, YYYY FMHH12:MI AM') as deleted_text
        from repair_tickets where id = $1`,
     [id]
   )
@@ -209,7 +213,7 @@ export async function loadTicket(id: string): Promise<Row | undefined> {
 /**
  * Finds tickets by customer name, phone number (main or alternate) or ticket number.
  * Phone and ticket numbers match on their digits, so "612-987-8107", "6129878107",
- * "GT-01001" and "1001" all work. Newest tickets first.
+ * "GT-01001" and "1001" all work. Newest tickets first. Tickets in Trash are left out.
  */
 export async function searchTickets(query: string, status: string): Promise<Row[]> {
   await ensureTicketSchema()
@@ -218,7 +222,8 @@ export async function searchTickets(query: string, status: string): Promise<Row[
   const statusFilter = (TICKET_STATUSES as readonly string[]).includes(status) ? status : ""
   return sql(
     `select * from repair_tickets
-      where ($3::text = '' or status = $3::text)
+      where deleted_at is null
+        and ($3::text = '' or status = $3::text)
         and ($1::text = ''
              or customer_name ilike '%' || $1::text || '%'
              or ticket_number ilike '%' || $1::text || '%'
@@ -229,6 +234,59 @@ export async function searchTickets(query: string, status: string): Promise<Row[
       limit 300`,
     [q, digits, statusFilter]
   )
+}
+
+/**
+ * Moves a ticket to Trash. Nothing on the ticket is removed or changed (payments included),
+ * so it can be restored exactly as it was. Gives back the ticket number, or null if the
+ * ticket doesn't exist or is already in Trash.
+ */
+export async function trashTicket(id: number): Promise<string | null> {
+  await ensureTicketSchema()
+  const rows = await sql(
+    `update repair_tickets set deleted_at = now() where id = $1 and deleted_at is null returning ticket_number`,
+    [id]
+  )
+  return rows[0]?.ticket_number ?? null
+}
+
+/** Takes a ticket out of Trash. Gives back the ticket number, or null if it wasn't in Trash. */
+export async function restoreTicket(id: number): Promise<string | null> {
+  await ensureTicketSchema()
+  const rows = await sql(
+    `update repair_tickets set deleted_at = null where id = $1 and deleted_at is not null returning ticket_number`,
+    [id]
+  )
+  return rows[0]?.ticket_number ?? null
+}
+
+/** Tickets in Trash, most recently deleted first. */
+export async function trashedTickets(): Promise<Row[]> {
+  await ensureTicketSchema()
+  return sql(
+    `select *,
+            to_char(deleted_at at time zone 'America/Chicago', 'Mon FMDD, YYYY FMHH12:MI AM') as deleted_text
+       from repair_tickets
+      where deleted_at is not null
+      order by deleted_at desc
+      limit 300`
+  )
+}
+
+/** How many tickets are open (not Collected), and how many are in Trash. */
+export async function ticketCounts(): Promise<{ open: number; trash: number }> {
+  await ensureTicketSchema()
+  const rows = await sql(
+    `select count(*) filter (where deleted_at is null and status <> 'Collected') as open,
+            count(*) filter (where deleted_at is not null) as trash
+       from repair_tickets`
+  )
+  return { open: Number(rows[0]?.open ?? 0), trash: Number(rows[0]?.trash ?? 0) }
+}
+
+/** Money already taken on a ticket (deposit plus anything paid at pickup), in cents. */
+export function takenCents(t: Row): number {
+  return Number(t.deposit_cents ?? 0) + Number(t.paid_cents ?? 0)
 }
 
 /** What is still owed: estimated price minus the deposit and anything paid at pickup. Never below 0. */
@@ -273,7 +331,7 @@ export async function setStatus(id: number, status: TicketStatus): Promise<strin
         set status = $2,
             collected_at = case when $2 = 'Collected' then coalesce(collected_at, now()) end,
             updated_at = now()
-      where id = $1
+      where id = $1 and deleted_at is null
       returning ticket_number`,
     [id, status]
   )

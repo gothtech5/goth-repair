@@ -6,6 +6,7 @@ import { dollars, one, text, toCents, toInt, type Search } from "@/lib/evertrail
 import {
   balanceCents,
   loadTicket,
+  takenCents,
   niceDate,
   readTicketForm,
   recordPayment,
@@ -23,6 +24,8 @@ import { SQUARE_POS_RETURN_URL, squarePosHref, squarePosReady } from "@/lib/ever
 import { Shell, Field, buttonClass, inputClass, smallButtonClass, linkClass } from "@/components/evertrail/shell"
 import { TicketFields } from "@/components/evertrail/ticket-fields"
 import { StatusBadge } from "@/components/evertrail/status-badge"
+import { DeleteTicket } from "@/components/evertrail/delete-ticket"
+import { deleteTicketAction, restoreTicketAction } from "../actions"
 
 export const dynamic = "force-dynamic"
 
@@ -40,7 +43,8 @@ async function saveTicket(formData: FormData) {
       const number = await updateTicket(id, ticket)
       target = number
         ? `/evertrail/tickets/${id}?ok=` + encodeURIComponent(`Ticket ${number} saved.`)
-        : "/evertrail/tickets?err=" + encodeURIComponent("That ticket no longer exists.")
+        : `/evertrail/tickets/${id}?err=` +
+          encodeURIComponent("Nothing was saved: this ticket is in Trash or no longer exists.")
     } catch (e) {
       target += "?err=" + encodeURIComponent(friendlyError(e))
     }
@@ -61,7 +65,9 @@ async function changeStatus(formData: FormData) {
   } else {
     try {
       const number = await setStatus(id, status as TicketStatus)
-      target += "?ok=" + encodeURIComponent(`${number}: status changed to ${status}.`)
+      target += number
+        ? "?ok=" + encodeURIComponent(`${number}: status changed to ${status}.`)
+        : "?err=" + encodeURIComponent("Nothing was changed: this ticket is in Trash or no longer exists.")
     } catch (e) {
       target += "?err=" + encodeURIComponent(friendlyError(e))
     }
@@ -109,7 +115,9 @@ async function markCollected(formData: FormData) {
           encodeURIComponent(`$${dollars(owed)} is still unpaid. Take the payment first, or tick "leaving without paying".`)
       } else {
         const number = await setStatus(id, "Collected")
-        target += "?ok=" + encodeURIComponent(`${number} marked Collected.`)
+        target += number
+          ? "?ok=" + encodeURIComponent(`${number} marked Collected.`)
+          : "?err=" + encodeURIComponent("Nothing was changed: this ticket is in Trash or no longer exists.")
       }
     } catch (e) {
       target += "?err=" + encodeURIComponent(friendlyError(e))
@@ -144,6 +152,53 @@ export default async function TicketPage({
         <Link href="/evertrail/tickets" className={linkClass}>
           Back to all tickets
         </Link>
+      </Shell>
+    )
+  }
+
+  // A ticket in Trash: show what it was, with a Restore button, and nothing that changes it.
+  if (t.deleted_at) {
+    return (
+      <Shell title={`Ticket ${t.ticket_number} (in Trash)`} error={error} notice={one(query.ok)}>
+        <div className="mb-6 rounded-lg border-2 border-red-300 bg-red-50 p-4">
+          <p className="text-base font-semibold text-red-900">
+            This repair ticket was deleted{t.deleted_text ? " on " + t.deleted_text : ""} and is in Trash.
+          </p>
+          <p className="mt-1 text-sm text-red-900">
+            Everything on it is kept, including payments. Restore it to see it in the ticket list and change it again.
+          </p>
+          <form action={restoreTicketAction} className="mt-4">
+            <input type="hidden" name="id" value={t.id ?? ""} />
+            <input type="hidden" name="back" value={`/evertrail/tickets/${t.id}`} />
+            <button type="submit" className={buttonClass}>
+              Restore ticket
+            </button>
+          </form>
+        </div>
+        <div className="mb-6 space-y-1 text-sm">
+          <p>
+            <span className="font-semibold">{t.customer_name}</span> · {t.customer_phone}
+            {t.alt_phone ? ` · alt ${t.alt_phone}` : ""}
+          </p>
+          <p>
+            {`${t.device_brand ?? ""} ${t.device_model ?? ""}`.trim()} · received {niceDate(t.date_received)} ·{" "}
+            <StatusBadge status={t.status} />
+          </p>
+          <p>Repair: {t.issue}</p>
+          <p>
+            Estimated price ${dollars(t.price_cents)} · deposit ${dollars(t.deposit_cents)} · paid at pickup $
+            {dollars(t.paid_cents)}
+          </p>
+          {t.payment_notes ? <p className="whitespace-pre-line text-xs text-neutral-700">{t.payment_notes}</p> : null}
+        </div>
+        <div className="flex flex-wrap gap-4">
+          <Link href="/evertrail/tickets/trash" className={linkClass}>
+            Back to Trash
+          </Link>
+          <Link href="/evertrail/tickets" className={linkClass}>
+            Back to all tickets
+          </Link>
+        </div>
       </Shell>
     )
   }
@@ -369,6 +424,20 @@ export default async function TicketPage({
       <p className="mt-3 text-xs text-neutral-600">
         Created {t.created_text} · last saved {t.updated_text}
       </p>
+
+      {/* ---------- Delete ---------- */}
+      <section className="mt-12 max-w-2xl border-t-2 border-neutral-200 pt-6">
+        <p className="mb-3 text-sm text-neutral-700">
+          Duplicate or wrong ticket? Delete it. It goes to Trash and can be restored.
+        </p>
+        <DeleteTicket
+          id={t.id ?? ""}
+          ticketNumber={t.ticket_number ?? ""}
+          back="/evertrail/tickets"
+          paidText={takenCents(t) > 0 ? `$${dollars(takenCents(t))}` : undefined}
+          action={deleteTicketAction}
+        />
+      </section>
     </Shell>
   )
 }
