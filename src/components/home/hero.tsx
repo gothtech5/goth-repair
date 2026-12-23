@@ -33,6 +33,27 @@ function getStoreStatus(): StoreStatus {
   return { open: true, label: "Open until 9:00 p.m." }
 }
 
+/*
+ * The logo's G, drawn in the heading's own color. The body is exactly as tall as Inter's
+ * capitals (0.727em) and sits on the baseline; the leaf rises above it. The negative top
+ * margin keeps the leaf from adding to the line height.
+ */
+function LogoG() {
+  return (
+    <>
+      <span className="sr-only">G</span>
+      <svg
+        viewBox="0 0 524 593"
+        aria-hidden="true"
+        fill="currentColor"
+        className="-mt-[0.2em] mr-[0.03em] inline-block h-[0.941em] w-auto max-w-none align-baseline"
+      >
+        <path d="M326.0 590.5C414.9 580.5 478.9 546.8 504.2 496.7C519.0 467.2 525.4 422.7 523.1 364.0C522.1 340.7 522.0 339.4 519.9 337.8C517.9 336.1 510.7 336.0 401.0 336.0L284.1 336.0L282.1 338.6C279.3 342.2 278.8 398.9 281.6 402.8L283.1 405.0L339.4 405.0C389.9 405.0 395.8 405.2 396.4 406.6C397.4 409.1 397.1 471.6 396.1 474.2C394.3 479.1 371.6 492.1 355.7 497.5C257.8 530.3 162.6 479.6 141.8 383.7C138.8 369.8 138.6 336.1 141.4 323.0C157.3 249.0 213.8 208.6 301.5 208.6C348.2 208.5 386.0 219.4 419.9 242.5C432.9 251.3 429.7 252.9 462.2 220.3C489.4 192.9 489.7 192.4 484.8 187.8C448.1 153.2 380.9 133.1 316.0 137.1C305.6 137.8 291.6 138.0 284.0 137.6C241.1 135.5 230.3 135.2 215.8 136.1C66.2 144.9 -19.4 248.9 4.6 393.0C17.1 468.0 62.1 529.3 128.5 562.0C180.2 587.4 256.0 598.4 326.0 590.5ZM314.2 129.4C374.1 119.9 416.0 71.6 416.0 12.1C416.0 -0.8 414.7 -1.6 399.2 1.6C349.4 11.8 303.6 45.3 284.7 85.2C276.9 101.7 272.4 125.6 276.6 129.0C280.4 132.2 295.7 132.4 314.2 129.4Z" />
+      </svg>
+    </>
+  )
+}
+
 export function Hero() {
   const status = getStoreStatus()
 
@@ -40,8 +61,12 @@ export function Hero() {
     <section className="border-b border-border-light">
       {/* Store name, hours and the four in-store services */}
       <div className="mx-auto max-w-[1120px] px-6 pb-12 pt-14 text-center md:pb-16 md:pt-24">
-        <h1 className="text-[40px] font-semibold leading-[1.05] tracking-tight text-balance sm:text-[56px] md:text-[64px]">
-          GothTech Minneapolis
+        <h1 aria-label="GothTech Minneapolis" className="text-[40px] font-semibold leading-[1.05] tracking-tight text-balance sm:text-[56px] md:text-[64px]">
+          <span className="whitespace-nowrap">
+            <LogoG />
+            othTech
+          </span>{" "}
+          Minneapolis
         </h1>
 
         <div className="mt-4 flex items-center justify-center gap-2.5 md:mt-5">
